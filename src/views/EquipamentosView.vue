@@ -16,6 +16,11 @@ import {
   ChevronRight,
   MapPin,
   UserRound,
+  QrCode,
+  Download,
+  Printer,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-vue-next'
 import api from '../services/api'
 
@@ -28,6 +33,7 @@ interface Equipamento {
   responsavel: string
   status: string
   descricao: string
+  foto?: string | null
 }
 
 interface Formulario {
@@ -57,6 +63,16 @@ const salvando = ref(false)
 const equipamentoId = ref<number | null>(null)
 const equipamentoExcluir = ref<Equipamento | null>(null)
 const excluindo = ref(false)
+
+const equipamentoDetalhes = ref<Equipamento | null>(null)
+const qrCodeUrl = ref('')
+const carregandoQr = ref(false)
+const erroQr = ref('')
+
+const inputFoto = ref<HTMLInputElement | null>(null)
+const enviandoFoto = ref(false)
+const erroFoto = ref('')
+const sucessoFoto = ref('')
 
 function formularioVazio(): Formulario {
   return {
@@ -267,6 +283,223 @@ async function excluirEquipamento() {
   } finally {
     excluindo.value = false
   }
+}
+
+/**
+ * Converte o endereço da foto retornado pelo Django em uma URL acessível.
+ * Funciona tanto com URLs absolutas quanto com caminhos como /media/equipamentos/foto.jpg.
+ */
+function obterUrlFoto(foto?: string | null): string {
+  if (!foto) return ''
+
+  if (/^https?:\/\//i.test(foto)) {
+    return foto
+  }
+
+  try {
+    const baseUrl = api.defaults.baseURL || window.location.origin
+    const origemApi = new URL(baseUrl, window.location.origin).origin
+    return new URL(foto, origemApi).toString()
+  } catch {
+    return foto
+  }
+}
+
+function selecionarFoto() {
+  erroFoto.value = ''
+  sucessoFoto.value = ''
+  inputFoto.value?.click()
+}
+
+async function enviarFoto(event: Event) {
+  const input = event.target as HTMLInputElement
+  const arquivo = input.files?.[0]
+
+  if (!arquivo || !equipamentoDetalhes.value) return
+
+  erroFoto.value = ''
+  sucessoFoto.value = ''
+
+  const tamanhoMaximo = 5 * 1024 * 1024
+
+  if (!arquivo.type.startsWith('image/')) {
+    erroFoto.value = 'Selecione um arquivo de imagem válido.'
+    input.value = ''
+    return
+  }
+
+  if (arquivo.size > tamanhoMaximo) {
+    erroFoto.value = 'A imagem deve ter no máximo 5 MB.'
+    input.value = ''
+    return
+  }
+
+  enviandoFoto.value = true
+
+  try {
+    const dados = new FormData()
+    dados.append('foto', arquivo)
+
+    const id = equipamentoDetalhes.value.id
+
+    const resposta = await api.patch(
+        `/equipamentos/${id}/`,
+        dados,
+    )
+
+    equipamentoDetalhes.value = {
+      ...equipamentoDetalhes.value,
+      ...resposta.data,
+    }
+
+    // Atualiza também o registro da tabela, sem exibir a foto nela.
+    const indice = equipamentos.value.findIndex(item => item.id === id)
+
+    if (indice !== -1) {
+      equipamentos.value[indice] = {
+        ...equipamentos.value[indice],
+        ...resposta.data,
+      }
+    }
+
+    sucessoFoto.value = 'Foto enviada com sucesso.'
+  } catch (error: any) {
+    const dadosErro = error.response?.data
+
+    if (dadosErro && typeof dadosErro === 'object') {
+      erroFoto.value = Object.entries(dadosErro)
+        .map(([campo, mensagens]) =>
+          `${campo}: ${Array.isArray(mensagens) ? mensagens.join(', ') : mensagens}`,
+        )
+        .join(' | ')
+    } else {
+      erroFoto.value = 'Não foi possível enviar a foto. Verifique a conexão com a API.'
+    }
+  } finally {
+    enviandoFoto.value = false
+    input.value = ''
+  }
+}
+
+async function abrirDetalhes(item: Equipamento) {
+  equipamentoDetalhes.value = item
+  erroQr.value = ''
+  erroFoto.value = ''
+  sucessoFoto.value = ''
+  carregandoQr.value = true
+
+  if (qrCodeUrl.value) {
+    URL.revokeObjectURL(qrCodeUrl.value)
+    qrCodeUrl.value = ''
+  }
+
+  try {
+    const resposta = await api.get(
+      `/equipamentos/${item.id}/qrcode/`,
+      { responseType: 'blob' },
+    )
+
+    qrCodeUrl.value = URL.createObjectURL(resposta.data)
+  } catch (error: any) {
+    erroQr.value =
+      error.response?.data?.detail ||
+      'Não foi possível gerar o QR Code. Verifique sua autenticação e a conexão com a API.'
+  } finally {
+    carregandoQr.value = false
+  }
+}
+
+function fecharDetalhes() {
+  if (enviandoFoto.value) return
+
+  equipamentoDetalhes.value = null
+  erroQr.value = ''
+  erroFoto.value = ''
+  sucessoFoto.value = ''
+
+  if (qrCodeUrl.value) {
+    URL.revokeObjectURL(qrCodeUrl.value)
+    qrCodeUrl.value = ''
+  }
+}
+
+function baixarQrCode() {
+  if (!qrCodeUrl.value || !equipamentoDetalhes.value) return
+
+  const link = document.createElement('a')
+  link.href = qrCodeUrl.value
+  link.download = `qrcode-${equipamentoDetalhes.value.codigo_patrimonial}.png`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+function escaparHtml(valor: string) {
+  return valor.replace(/[&<>"']/g, caractere => {
+    const entidades: Record<string, string> = {
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;',
+    }
+
+    return entidades[caractere]
+  })
+}
+
+function imprimirQrCode() {
+  if (!qrCodeUrl.value || !equipamentoDetalhes.value) return
+
+  const janela = window.open('', '_blank')
+
+  if (!janela) {
+    erroQr.value = 'Permita pop-ups no navegador para imprimir o QR Code.'
+    return
+  }
+
+  const codigo = escaparHtml(equipamentoDetalhes.value.codigo_patrimonial)
+  const nome = escaparHtml(equipamentoDetalhes.value.nome)
+
+  janela.document.write(`
+    <!DOCTYPE html>
+    <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8">
+        <title>QR Code - ${codigo}</title>
+        <style>
+          body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            min-height: 100vh;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
+            color: #172B4D;
+            text-align: center;
+          }
+          img { width: 280px; height: 280px; object-fit: contain; }
+          h2 { margin-bottom: 6px; }
+          p { margin-top: 0; color: #536178; }
+          @media print {
+            body { min-height: auto; padding-top: 30px; }
+          }
+        </style>
+      </head>
+      <body>
+        <h2>${codigo}</h2>
+        <p>${nome}</p>
+        <img src="${qrCodeUrl.value}" alt="QR Code do equipamento">
+        <script>
+          window.onload = function () {
+            window.print();
+          };
+        <\/script>
+      </body>
+    </html>
+  `)
+
+  janela.document.close()
 }
 
 function nomeStatus(status: string) {
@@ -580,6 +813,14 @@ onMounted(carregarEquipamentos)
               <td class="px-5 py-4">
                 <div class="flex justify-end gap-2">
                   <button
+                    class="grid h-8 w-8 place-items-center rounded-lg border border-[#E3E8F0] bg-white text-[#16836A] transition hover:bg-green-50"
+                    title="Visualizar detalhes e QR Code"
+                    @click="abrirDetalhes(item)"
+                  >
+                    <QrCode :size="15" />
+                  </button>
+
+                  <button
                     class="grid h-8 w-8 place-items-center rounded-lg border border-[#E3E8F0] bg-white text-[#3268BA] transition hover:bg-blue-50"
                     title="Editar equipamento"
                     @click="abrirEdicao(item)"
@@ -775,6 +1016,247 @@ onMounted(carregarEquipamentos)
             </button>
           </footer>
         </form>
+      </section>
+    </div>
+
+    <!-- Modal de detalhes, foto e QR Code -->
+    <div
+      v-if="equipamentoDetalhes"
+      class="fixed inset-0 z-[55] flex items-center justify-center overflow-y-auto bg-[#0D1D33]/60 p-4"
+      @click.self="fecharDetalhes"
+    >
+      <section class="my-auto w-full max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
+        <header class="flex items-start justify-between border-b border-[#EDF0F5] px-6 py-5">
+          <div>
+            <span class="text-[10px] font-semibold uppercase tracking-wider text-[#8290A5]">
+              Detalhes do ativo
+            </span>
+            <h2 class="mt-1 text-lg font-bold text-[#172B4D]">
+              {{ equipamentoDetalhes.nome }}
+            </h2>
+            <p class="mt-1 text-xs text-[#8793A6]">
+              Patrimônio: {{ equipamentoDetalhes.codigo_patrimonial }}
+            </p>
+          </div>
+
+          <button
+            class="grid h-8 w-8 place-items-center rounded-lg text-[#718096] transition hover:bg-slate-100"
+            title="Fechar"
+            :disabled="enviandoFoto"
+            @click="fecharDetalhes"
+          >
+            <X :size="19" />
+          </button>
+        </header>
+
+        <!-- Grid ajustado: colunas alinhadas ao topo -->
+        <div class="grid grid-cols-1 items-start gap-6 p-6 md:grid-cols-[minmax(0,1fr)_260px]">
+          <!-- Informações do equipamento -->
+          <div class="min-w-0 space-y-4">
+            <div>
+              <span class="text-[10px] font-semibold uppercase tracking-wide text-[#929DAF]">
+                Número de série
+              </span>
+              <p class="mt-1 text-xs text-[#34445D]">
+                {{ equipamentoDetalhes.numero_serie || 'Não informado' }}
+              </p>
+            </div>
+
+            <div>
+              <span class="text-[10px] font-semibold uppercase tracking-wide text-[#929DAF]">
+                Localização
+              </span>
+              <p class="mt-1 text-xs text-[#34445D]">
+                {{ equipamentoDetalhes.localizacao || 'Não informada' }}
+              </p>
+            </div>
+
+            <div>
+              <span class="text-[10px] font-semibold uppercase tracking-wide text-[#929DAF]">
+                Responsável
+              </span>
+              <p class="mt-1 text-xs text-[#34445D]">
+                {{ equipamentoDetalhes.responsavel || 'Não informado' }}
+              </p>
+            </div>
+
+            <div>
+              <span class="text-[10px] font-semibold uppercase tracking-wide text-[#929DAF]">
+                Status
+              </span>
+              <div class="mt-2">
+                <span
+                  :class="[
+                    'inline-flex rounded-full px-3 py-1.5 text-[10px] font-semibold',
+                    classeStatus(equipamentoDetalhes.status),
+                  ]"
+                >
+                  {{ nomeStatus(equipamentoDetalhes.status) }}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <span class="text-[10px] font-semibold uppercase tracking-wide text-[#929DAF]">
+                Descrição
+              </span>
+              <p class="mt-1 whitespace-pre-wrap text-xs leading-5 text-[#34445D]">
+                {{ equipamentoDetalhes.descricao || 'Nenhuma descrição cadastrada.' }}
+              </p>
+            </div>
+
+            <!-- Foto do equipamento -->
+            <div class="border-t border-[#EDF0F5] pt-5">
+              <div class="mb-3 flex items-center gap-2">
+                <ImageIcon :size="16" class="text-[#2457A7]" />
+                <span class="text-[11px] font-bold text-[#34445D]">
+                  Foto do equipamento
+                </span>
+              </div>
+
+              <div class="overflow-hidden rounded-xl border border-[#E8EDF4] bg-[#F8F9FC]">
+                <div class="flex min-h-[190px] items-center justify-center bg-white p-3">
+                  <img
+                    v-if="equipamentoDetalhes.foto"
+                    :src="obterUrlFoto(equipamentoDetalhes.foto)"
+                    :alt="`Foto do equipamento ${equipamentoDetalhes.codigo_patrimonial}`"
+                    class="max-h-64 w-full rounded-lg object-contain"
+                  />
+
+                  <div
+                    v-else
+                    class="flex flex-col items-center gap-2 py-8 text-[#A0AABB]"
+                  >
+                    <ImageIcon :size="36" />
+                    <span class="text-[11px]">
+                      Nenhuma foto cadastrada
+                    </span>
+                  </div>
+                </div>
+
+                <div class="border-t border-[#EDF0F5] p-3">
+                  <input
+                    ref="inputFoto"
+                    type="file"
+                    accept="image/*"
+                    class="hidden"
+                    :disabled="enviandoFoto"
+                    @change="enviarFoto"
+                  />
+
+                  <button
+                    class="flex w-full items-center justify-center gap-2 rounded-lg bg-[#2457A7] px-4 py-3 text-[11px] font-semibold text-white transition hover:bg-[#1D478B] disabled:cursor-wait disabled:opacity-60"
+                    :disabled="enviandoFoto"
+                    @click="selecionarFoto"
+                  >
+                    <RefreshCw
+                      v-if="enviandoFoto"
+                      :size="15"
+                      class="animate-spin"
+                    />
+                    <Upload v-else :size="15" />
+                    {{
+                      enviandoFoto
+                        ? 'Enviando foto...'
+                        : equipamentoDetalhes.foto
+                          ? 'Substituir foto'
+                          : 'Enviar foto'
+                    }}
+                  </button>
+
+                  <p class="mt-2 text-center text-[10px] text-[#929DAF]">
+                    Imagens de até 5 MB.
+                  </p>
+
+                  <p
+                    v-if="erroFoto"
+                    class="mt-2 text-center text-[10px] leading-4 text-red-600"
+                  >
+                    {{ erroFoto }}
+                  </p>
+
+                  <p
+                    v-if="sucessoFoto"
+                    class="mt-2 text-center text-[10px] leading-4 text-green-700"
+                  >
+                    {{ sucessoFoto }}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- QR Code preservado e sem esticar verticalmente -->
+          <div class="flex h-fit self-start flex-col items-center rounded-xl border border-[#E8EDF4] bg-[#FAFBFD] p-4">
+            <div class="mb-3 flex items-center gap-2 text-xs font-bold text-[#2457A7]">
+              <QrCode :size="17" />
+              QR Code do equipamento
+            </div>
+
+            <div class="flex aspect-square w-full items-center justify-center rounded-lg bg-white p-2">
+              <RefreshCw
+                v-if="carregandoQr"
+                :size="25"
+                class="animate-spin text-[#2457A7]"
+              />
+
+              <img
+                v-else-if="qrCodeUrl"
+                :src="qrCodeUrl"
+                :alt="`QR Code ${equipamentoDetalhes.codigo_patrimonial}`"
+                class="h-full w-full object-contain"
+              />
+
+              <div
+                v-else
+                class="px-3 text-center text-[11px] leading-5 text-[#8793A6]"
+              >
+                QR Code indisponível.
+              </div>
+            </div>
+
+            <p class="mt-3 text-center text-[10px] leading-4 text-[#8793A6]">
+              Escaneie para consultar os dados deste equipamento.
+            </p>
+
+            <div
+              v-if="erroQr"
+              class="mt-3 text-center text-[10px] leading-4 text-red-600"
+            >
+              {{ erroQr }}
+            </div>
+
+            <div class="mt-4 grid w-full grid-cols-2 gap-2">
+              <button
+                class="flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE3EE] bg-white px-2 py-2.5 text-[10px] font-semibold text-[#2457A7] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!qrCodeUrl || carregandoQr"
+                @click="baixarQrCode"
+              >
+                <Download :size="14" />
+                Baixar
+              </button>
+
+              <button
+                class="flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE3EE] bg-white px-2 py-2.5 text-[10px] font-semibold text-[#2457A7] transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                :disabled="!qrCodeUrl || carregandoQr"
+                @click="imprimirQrCode"
+              >
+                <Printer :size="14" />
+                Imprimir
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <footer class="flex justify-end border-t border-[#EDF0F5] bg-[#FAFBFD] px-6 py-4">
+          <button
+            class="rounded-lg border border-[#DCE3EE] bg-white px-5 py-3 text-xs font-semibold text-[#536178] transition hover:bg-slate-50"
+            :disabled="enviandoFoto"
+            @click="fecharDetalhes"
+          >
+            Fechar
+          </button>
+        </footer>
       </section>
     </div>
 
