@@ -1,8 +1,15 @@
 import api from './api'
 
-interface LoginResponse {
+interface TokenResponse {
   access: string
   refresh: string
+}
+
+export interface MFAChallengeResponse {
+  mfa_required: true
+  setup_required: boolean
+  challenge: string
+  otpauth_uri?: string
 }
 
 interface RegisterData {
@@ -18,21 +25,114 @@ export interface CurrentUser {
   status_aprovacao: string
 }
 
+function salvarTokens(response: TokenResponse): void {
+  sessionStorage.setItem('labcontrol_access', response.access)
+  sessionStorage.setItem('labcontrol_refresh', response.refresh)
+
+  localStorage.removeItem('labcontrol_access')
+  localStorage.removeItem('labcontrol_refresh')
+}
+
+function limparTokens(): void {
+  sessionStorage.removeItem('labcontrol_access')
+  sessionStorage.removeItem('labcontrol_refresh')
+
+  localStorage.removeItem('labcontrol_access')
+  localStorage.removeItem('labcontrol_refresh')
+}
+
+/**
+ * Primeira etapa da autenticação Web.
+ *
+ * Valida e-mail e senha, mas não armazena JWT.
+ * O backend retorna um desafio MFA para configuração
+ * inicial ou verificação do código TOTP.
+ */
 export async function login(
   email: string,
   password: string,
   _rememberAccess = true,
+): Promise<MFAChallengeResponse> {
+  limparTokens()
+
+  const response = await api.post<MFAChallengeResponse>(
+    '/web/mfa/login/',
+    {
+      email: email.trim(),
+      password,
+    },
+  )
+
+  if (
+    !response.data.mfa_required ||
+    !response.data.challenge
+  ) {
+    throw new Error(
+      'O servidor não retornou os dados necessários para autenticação MFA.',
+    )
+  }
+
+  return response.data
+}
+
+/**
+ * Confirma a configuração inicial do TOTP.
+ *
+ * O JWT somente é armazenado depois que o backend
+ * confirma o primeiro código autenticador.
+ */
+export async function confirmMFASetup(
+  challenge: string,
+  code: string,
 ): Promise<void> {
-  const response = await api.post<LoginResponse>('/token/', {
-    username: email.trim(),
-    password,
-  })
+  const response = await api.post<TokenResponse>(
+    '/web/mfa/setup/confirm/',
+    {
+      challenge,
+      code: code.trim(),
+    },
+  )
 
-  sessionStorage.setItem('labcontrol_access', response.data.access)
-  sessionStorage.setItem('labcontrol_refresh', response.data.refresh)
+  salvarTokens(response.data)
+}
 
-  localStorage.removeItem('labcontrol_access')
-  localStorage.removeItem('labcontrol_refresh')
+/**
+ * Confirma o código TOTP durante um login normal.
+ */
+export async function verifyMFA(
+  challenge: string,
+  code: string,
+): Promise<void> {
+  const response = await api.post<TokenResponse>(
+    '/web/mfa/verify/',
+    {
+      challenge,
+      code: code.trim(),
+    },
+  )
+
+  salvarTokens(response.data)
+}
+
+/**
+ * Autenticação utilizando um código de recuperação.
+ *
+ * Cada código de recuperação pode ser utilizado
+ * somente uma vez.
+ */
+export async function verifyMFARecoveryCode(
+  challenge: string,
+  recoveryCode: string,
+): Promise<void> {
+  const response = await api.post<TokenResponse>(
+    '/web/mfa/verify/',
+    {
+      challenge,
+      recovery_code: recoveryCode.trim(),
+    },
+  )
+
+  salvarTokens(response.data)
 }
 
 export async function registerUser(data: RegisterData): Promise<void> {
@@ -52,14 +152,26 @@ export function getCurrentUser(): CurrentUser | null {
 
   try {
     const payload = token.split('.')[1]
+
+    if (!payload) {
+      return null
+    }
+
     const base64 = payload
       .replace(/-/g, '+')
       .replace(/_/g, '/')
 
+    const paddedBase64 = base64.padEnd(
+      Math.ceil(base64.length / 4) * 4,
+      '=',
+    )
+
     const decoded = decodeURIComponent(
-      atob(base64)
+      atob(paddedBase64)
         .split('')
-        .map((char) => `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`)
+        .map((char) =>
+          `%${char.charCodeAt(0).toString(16).padStart(2, '0')}`,
+        )
         .join(''),
     )
 
@@ -78,8 +190,7 @@ export function getCurrentUser(): CurrentUser | null {
 }
 
 export function logout(): void {
-  sessionStorage.removeItem('labcontrol_access')
-  sessionStorage.removeItem('labcontrol_refresh')
+  limparTokens()
 }
 
 export function isAuthenticated(): boolean {

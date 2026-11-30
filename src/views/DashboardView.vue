@@ -8,7 +8,6 @@ import {
   Package,
   CheckCircle2,
   Wrench,
-  Activity,
   Clock3,
   AlertCircle,
   LogOut,
@@ -110,9 +109,6 @@ const ordensEmAndamento = computed(() =>
   ordens.value.filter(item => item.status === 'EM_ANDAMENTO').length,
 )
 
-const ordensPendentes = computed(() =>
-  ordensAbertas.value + ordensEmAndamento.value,
-)
 
 const distribuicao = computed(() => [
   { label: 'Disponíveis', quantidade: disponiveis.value, cor: '#16a36a' },

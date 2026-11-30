@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
@@ -17,7 +16,6 @@ import {
   ChevronDown,
   CalendarDays,
   UserRound,
-  FileText,
   Filter,
 } from 'lucide-vue-next'
 import api from '../services/api'
@@ -147,14 +145,6 @@ function obterEquipamento(ordem: OrdemServico): Equipamento | undefined {
     ordem.equipamento_detalhes ||
     equipamentos.value.find((e) => e.id === Number(ordem.equipamento))
   )
-}
-
-function nomeEquipamento(ordem: OrdemServico) {
-  const equipamento = obterEquipamento(ordem)
-
-  if (!equipamento) return `Equipamento #${ordem.equipamento}`
-
-  return `${equipamento.codigo_patrimonial} - ${equipamento.nome}`
 }
 
 function dataFormatada(data?: string) {
