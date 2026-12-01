@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import LoginView from './views/LoginView.vue'
 import CadastroView from './views/CadastroView.vue'
 import DashboardView from './views/DashboardView.vue'
-import { isAuthenticated } from './services/auth'
+import { isAuthenticated, logout } from './services/auth'
 
 const autenticado = ref(isAuthenticated())
 const telaAtual = ref<'login' | 'cadastro'>('login')
@@ -13,6 +13,7 @@ function handleAuthenticated() {
 }
 
 function handleLogout() {
+  logout()
   autenticado.value = false
   telaAtual.value = 'login'
 }

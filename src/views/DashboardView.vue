@@ -10,6 +10,7 @@ import {
   Wrench,
   Clock3,
   AlertCircle,
+  KeyRound,
   LogOut,
   RefreshCw,
   Laptop,
@@ -20,6 +21,7 @@ import EquipamentosView from './EquipamentosView.vue'
 import MovimentacoesView from './MovimentacoesView.vue'
 import OrdensServicoView from './OrdensServicoView.vue'
 import UsuariosView from './UsuariosView.vue'
+import RecoveryCodesModal from '../components/RecoveryCodesModal.vue'
 import { getCurrentUser } from '../services/auth'
 
 type Secao = 'dashboard' | 'equipamentos' | 'movimentacoes' | 'ordens' | 'usuarios'
@@ -66,6 +68,7 @@ const emit = defineEmits<{
 }>()
 
 const secaoAtiva = ref<Secao>('dashboard')
+const mostrarCodigos = ref(false)
 const usuarioAtual = getCurrentUser()
 const isMasterAdmin = usuarioAtual?.role === 'MASTER_ADMIN'
 const nomeUsuario = usuarioAtual?.nome || usuarioAtual?.email || 'Usuário'
@@ -380,6 +383,16 @@ onMounted(carregarDashboard)
             <span class="text-[11px] text-[#aebbd0]">{{ nomePerfil[usuarioAtual?.role || ''] || 'Usuário' }}</span>
           </div>
         </div>
+
+        <button
+          type="button"
+          class="mb-2 flex w-full items-center gap-3 rounded-lg border border-white/15 px-2.5 py-3 text-left text-xs text-[#d6deeb] transition-colors hover:bg-white/[0.08] max-[850px]:justify-center max-[850px]:px-0"
+          title="Códigos de recuperação"
+          @click="mostrarCodigos = true"
+        >
+          <KeyRound :size="18" />
+          <span class="max-[850px]:hidden">Códigos de recuperação</span>
+        </button>
 
         <button
           type="button"
@@ -741,5 +754,10 @@ onMounted(carregarDashboard)
         </footer>
       </template>
     </main>
+
+    <RecoveryCodesModal
+      v-if="mostrarCodigos"
+      @close="mostrarCodigos = false"
+    />
   </div>
 </template>

@@ -24,13 +24,14 @@ import {
   verifyMFA,
   verifyMFARecoveryCode,
 } from '../services/auth'
+import RecoveryCodes from '../components/RecoveryCodes.vue'
 
 const emit = defineEmits<{
   authenticated: []
   'go-to-register': []
 }>()
 
-type LoginStep = 'credentials' | 'mfa'
+type LoginStep = 'credentials' | 'mfa' | 'recovery-codes'
 
 const email = ref('')
 const password = ref('')
@@ -50,6 +51,7 @@ const qrCodeDataUrl = ref('')
 const mfaCode = ref('')
 const recoveryCode = ref('')
 const useRecoveryCode = ref(false)
+const newRecoveryCodes = ref<string[]>([])
 
 watch(mfaCode, (value) => {
   mfaCode.value = value.replace(/\D/g, '').slice(0, 6)
@@ -138,10 +140,16 @@ async function handleMFA() {
         recoveryCode.value,
       )
     } else if (setupRequired.value) {
-      await confirmMFASetup(
+      newRecoveryCodes.value = await confirmMFASetup(
         challenge.value,
         mfaCode.value,
       )
+
+      otpauthUri.value = ''
+      qrCodeDataUrl.value = ''
+      mfaCode.value = ''
+      step.value = 'recovery-codes'
+      return
     } else {
       await verifyMFA(
         challenge.value,
@@ -298,14 +306,20 @@ function recoverPassword() {
             {{
               step === 'credentials'
                 ? 'Bem-vindo(a)!'
-                : setupRequired
-                  ? 'Configure sua segurança'
-                  : 'Verificação de segurança'
+                : step === 'recovery-codes'
+                  ? 'Guarde seus códigos'
+                  : setupRequired
+                    ? 'Configure sua segurança'
+                    : 'Verificação de segurança'
             }}
           </h2>
 
           <p v-if="step === 'credentials'">
             Acesse o painel do Laboratório de Informática.
+          </p>
+
+          <p v-else-if="step === 'recovery-codes'">
+            A autenticação em duas etapas foi ativada.
           </p>
 
           <p v-else-if="setupRequired">
@@ -411,6 +425,13 @@ function recoverPassword() {
             </span>
           </button>
         </form>
+
+        <RecoveryCodes
+          v-else-if="step === 'recovery-codes'"
+          :codes="newRecoveryCodes"
+          continue-label="Entrar no sistema"
+          @done="emit('authenticated')"
+        />
 
         <form
           v-else
@@ -522,6 +543,7 @@ function recoverPassword() {
           </button>
 
           <button
+            v-if="!setupRequired"
             type="button"
             class="w-full text-center text-sm font-medium text-[#2457a7] hover:underline"
             :disabled="loading"

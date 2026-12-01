@@ -84,8 +84,10 @@ export async function login(
 export async function confirmMFASetup(
   challenge: string,
   code: string,
-): Promise<void> {
-  const response = await api.post<TokenResponse>(
+): Promise<string[]> {
+  const response = await api.post<
+    TokenResponse & { recovery_codes: string[] }
+  >(
     '/web/mfa/setup/confirm/',
     {
       challenge,
@@ -94,6 +96,19 @@ export async function confirmMFASetup(
   )
 
   salvarTokens(response.data)
+
+  return response.data.recovery_codes
+}
+
+export async function regenerateRecoveryCodes(
+  code: string,
+): Promise<string[]> {
+  const response = await api.post<{ recovery_codes: string[] }>(
+    '/web/mfa/recovery-codes/',
+    { code: code.trim() },
+  )
+
+  return response.data.recovery_codes
 }
 
 /**
