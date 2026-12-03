@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import {
   LayoutDashboard,
   Monitor,
@@ -15,16 +15,26 @@ import {
   RefreshCw,
   Laptop,
   Users,
+  ScanLine,
 } from 'lucide-vue-next'
 import api from '../services/api'
 import EquipamentosView from './EquipamentosView.vue'
 import MovimentacoesView from './MovimentacoesView.vue'
 import OrdensServicoView from './OrdensServicoView.vue'
 import UsuariosView from './UsuariosView.vue'
+const RealidadeAumentadaView = defineAsyncComponent(
+  () => import('./RealidadeAumentadaView.vue'),
+)
 import RecoveryCodesModal from '../components/RecoveryCodesModal.vue'
 import { getCurrentUser } from '../services/auth'
 
-type Secao = 'dashboard' | 'equipamentos' | 'movimentacoes' | 'ordens' | 'usuarios'
+type Secao =
+  | 'dashboard'
+  | 'equipamentos'
+  | 'movimentacoes'
+  | 'ordens'
+  | 'realidade'
+  | 'usuarios'
 
 interface Equipamento {
   id: number
@@ -351,6 +361,21 @@ onMounted(carregarDashboard)
         </button>
 
         <button
+          type="button"
+          class="flex min-h-[46px] items-center gap-3 rounded-lg px-3 text-left text-[13px] transition-colors max-[850px]:justify-center max-[850px]:px-0"
+          :class="
+            secaoAtiva === 'realidade'
+              ? 'bg-[#2457a7] font-semibold text-white'
+              : 'text-[#c2ccdc] hover:bg-white/10 hover:text-white'
+          "
+          :aria-current="secaoAtiva === 'realidade' ? 'page' : undefined"
+          @click="secaoAtiva = 'realidade'"
+        >
+          <ScanLine :size="19" />
+          <span class="max-[850px]:hidden">Realidade aumentada</span>
+        </button>
+
+        <button
           v-if="isMasterAdmin"
           type="button"
           class="flex min-h-[46px] items-center gap-3 rounded-lg px-3 text-left text-[13px] transition-colors max-[850px]:justify-center max-[850px]:px-0"
@@ -424,6 +449,10 @@ onMounted(carregarDashboard)
 
       <OrdensServicoView
         v-else-if="secaoAtiva === 'ordens'"
+      />
+
+      <RealidadeAumentadaView
+        v-else-if="secaoAtiva === 'realidade'"
       />
 
       <UsuariosView
